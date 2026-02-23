@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Doctor Avatar</title>
+    <!-- Import Map for Modern ES Modules without a bundler -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.158.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.158.0/examples/jsm/",
+                "@pixiv/three-vrm": "https://unpkg.com/@pixiv/three-vrm@2.1.2/lib/three-vrm.module.js"
+            }
+        }
+    </script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: transparent;
+            /* Use the new dark background image provided by the user */
+            background-image: url('./dark_background.jpg');
+            background-size: 100vw 100vh;
+            background-repeat: no-repeat;
+            background-position: center;
+            background-attachment: fixed;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* Layout */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 2;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+            /* Let clicks pass through to 3D canvas */
+            padding: 40px;
+            box-sizing: border-box;
+        }
+
+        .side-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            width: 350px;
+            pointer-events: auto;
+        }
+
+        /* Left side styles */
+        .left-panel {
+            align-items: flex-start;
+        }
+
+        .main-speech-btn {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 20px 30px;
+            border-radius: 40px;
+            border: 2px solid #00e5ff;
+            /* Cyan glow */
+            background: rgba(0, 229, 255, 0.1);
+            color: #fff;
+            text-shadow: 0 0 5px #00e5ff;
+            box-shadow: 0 0 15px rgba(0, 229, 255, 0.4), inset 0 0 10px rgba(0, 229, 255, 0.2);
+            cursor: pointer;
+            font-size: 24px;
+            font-weight: bold;
+            font-family: sans-serif;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+
+        .main-speech-btn:hover {
+            box-shadow: 0 0 25px rgba(0, 229, 255, 0.7), inset 0 0 15px rgba(0, 229, 255, 0.4);
+            transform: scale(1.02);
+        }
+
+        .main-speech-btn.recording {
+            border-color: #ff0055;
+            text-shadow: 0 0 5px #ff0055;
+            box-shadow: 0 0 25px rgba(255, 0, 85, 0.6), inset 0 0 15px rgba(255, 0, 85, 0.4);
+            animation: pulse-red 1.5s infinite;
+        }
+
+        .action-btn {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 25px;
+            border-radius: 25px;
+            background: rgba(30, 35, 45, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .action-btn:hover {
+            background: rgba(50, 55, 70, 0.8);
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        #imageInput {
+            display: none;
+        }
+
+        /* Right side styles */
+        .right-panel {
+            align-items: flex-end;
+        }
+
+        .info-capsule {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 15px 20px;
+            border-radius: 30px;
+            background: rgba(15, 20, 30, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #ddd;
+            font-size: 14px;
+            width: 100%;
+            box-sizing: border-box;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s;
+        }
+
+        .info-capsule .icon-circle {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .capsule-magenta .icon-circle {
+            background: rgba(213, 0, 249, 0.2);
+            border: 2px solid #d500f9;
+            box-shadow: 0 0 10px #d500f9;
+        }
+
+        .capsule-cyan .icon-circle {
+            background: rgba(0, 229, 255, 0.2);
+            border: 2px solid #00e5ff;
+            box-shadow: 0 0 10px #00e5ff;
+        }
+
+        .capsule-blue .icon-circle {
+            background: rgba(41, 121, 255, 0.2);
+            border: 2px solid #2979ff;
+            box-shadow: 0 0 10px #2979ff;
+        }
+
+        .info-content {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            width: 100%;
+        }
+
+        .info-title {
+            font-size: 11px;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 2px;
+        }
+
+        .info-text {
+            font-size: 14px;
+            line-height: 1.4;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        /* Auto scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+        }
+
+        @keyframes pulse-red {
+            0% {
+                box-shadow: 0 0 15px rgba(255, 0, 85, 0.4), inset 0 0 10px rgba(255, 0, 85, 0.2);
+            }
+
+            50% {
+                box-shadow: 0 0 30px rgba(255, 0, 85, 0.8), inset 0 0 20px rgba(255, 0, 85, 0.4);
+            }
+
+            100% {
+                box-shadow: 0 0 15px rgba(255, 0, 85, 0.4), inset 0 0 10px rgba(255, 0, 85, 0.2);
+            }
+        }
+
+        .toggle-group {
+            display: flex;
+            background: rgba(15, 20, 30, 0.8);
+            border-radius: 30px;
+            padding: 5px;
+            width: 100%;
+            box-sizing: border-box;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            margin-bottom: 10px;
+        }
+
+        .toggle-btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            background: transparent;
+            color: #888;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+
+        .toggle-btn.active {
+            background: rgba(0, 229, 255, 0.2);
+            color: #fff;
+            box-shadow: 0 0 10px rgba(0, 229, 255, 0.4);
+        }
+
+        .text-input-container {
+            display: none;
+            /* Hidden by default (voice mode) */
+            flex-direction: column;
+            width: 100%;
+            gap: 15px;
+        }
+
+        .text-input-field {
+            width: 100%;
+            background: rgba(15, 20, 30, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 15px;
+            padding: 15px;
+            color: white;
+            font-family: inherit;
+            font-size: 15px;
+            resize: none;
+            box-sizing: border-box;
+            height: 100px;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        .text-input-field:focus {
+            border-color: #00e5ff;
+            box-shadow: 0 0 10px rgba(0, 229, 255, 0.2);
+        }
+
+        .send-text-btn {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            padding: 15px;
+            border-radius: 25px;
+            background: #00e5ff;
+            color: #000;
+            border: none;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .send-text-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 229, 255, 0.4);
+        }
+
+        .send-text-btn:disabled {
+            background: #555;
+            color: #888;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer">
+        <!-- Left Panel: Controls -->
+        <div class="side-panel left-panel">
+            <!-- Mode Toggle -->
+            <div class="toggle-group">
+                <button id="voiceModeBtn" class="toggle-btn active">🎙️ Voice</button>
+                <button id="textModeBtn" class="toggle-btn">⌨️ Text</button>
+            </div>
+
+            <!-- Voice Controls (Visible in Voice Mode) -->
+            <button id="recordBtn" class="main-speech-btn">
+                <span style="font-size: 32px;">💬</span>
+                <span>AIBT</span>
+            </button>
+
+            <!-- Text Controls (Visible in Text Mode) -->
+            <div id="textInputContainer" class="text-input-container">
+                <textarea id="textInputField" class="text-input-field"
+                    placeholder="Type your message to the doctor..."></textarea>
+                <button id="sendTextBtn" class="send-text-btn">Send Message 🚀</button>
+            </div>
+
+            <label id="imageInputLabel" for="imageInput" class="action-btn">
+                <span>📎</span> Attach Medical Image
+            </label>
+            <input type="file" id="imageInput" accept="image/*">
+
+            <button id="clearBtn" class="action-btn">
+                <span>🔄</span> Reset Session
+            </button>
+        </div>
+
+        <!-- Right Panel: Status & Chat -->
+        <div class="side-panel right-panel">
+
+            <!-- System Status -->
+            <div class="info-capsule capsule-magenta">
+                <div class="icon-circle">⚙️</div>
+                <div class="info-content">
+                    <div class="info-title">System Status</div>
+                    <div class="info-text" id="statusText">System Ready. Tap 'AIBT' to speak.</div>
+                </div>
+            </div>
+
+            <!-- User Speech -->
+            <div class="info-capsule capsule-cyan">
+                <div class="icon-circle">👤</div>
+                <div class="info-content">
+                    <div class="info-title">Your Transcription</div>
+                    <div class="info-text" id="userText">Waiting for voice input...</div>
+                </div>
+            </div>
+
+            <!-- Doctor Response -->
+            <div class="info-capsule capsule-blue">
+                <div class="icon-circle">🩺</div>
+                <div class="info-content">
+                    <div class="info-title">Doctor's Diagnosis</div>
+                    <div class="info-text" id="doctorText">Standing by for analysis...</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Application Logic -->
+    <script type="module" src="./app.js"></script>
+</body>
+
+</html>
